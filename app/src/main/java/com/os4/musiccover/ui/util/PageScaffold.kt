@@ -3,18 +3,13 @@ package com.os4.musiccover.ui.util
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.add
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -36,8 +31,9 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -56,9 +52,20 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * and the list with `overscrollEffect = null` (which miuix's damped overscroll requires - see
  * [pageScrollModifiers]) and the top inset in the right place.
  *
+ * The bottom is one rule for every page, miuix's example pages': the list keeps
+ * `max(window bottom inset, extraBottomPadding)` - whichever bar is under it, never both - and
+ * then [pageEndGap]. Pages in MainActivity pass the bottom bar's height (which already includes
+ * the navigation inset); standalone pages pass nothing and get the system navigation inset.
+ *
  * The one thing callers still own is what goes in the list - and, through [dialogs], the popups
  * that belong to the page: a dialog left at the call site outside this frame samples the theme's
  * flat surface fallback instead of the page, so glass over it has nothing to blur.
+ *
+ * The branches are wrapped in one full-size [Box] on purpose: a page is one item of the pager,
+ * and a lazy item lays its roots out along the scroll axis rather than stacking them. Emitting
+ * the [dialogs] layer as a second root would place it a whole page to the right - composed but
+ * off-screen, so an in-page popup (the restart menu, #159) gets no placement while its anchor
+ * still hides itself.
  */
 @Composable
 fun PageScaffold(
@@ -71,27 +78,29 @@ fun PageScaffold(
     dialogs: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
-    if (LocalOs4Ui.current) {
-        PageScaffoldOs4(
-            title = title,
-            extraBottomPadding = extraBottomPadding,
-            onBack = onBack,
-            actions = actions,
-            floatingActionButton = floatingActionButton,
-            dialogs = dialogs,
-            content = content,
-        )
-    } else {
-        PageScaffoldOs3(
-            title = title,
-            isBlurEnabled = isBlurEnabled,
-            extraBottomPadding = extraBottomPadding,
-            onBack = onBack,
-            actions = actions,
-            floatingActionButton = floatingActionButton,
-            dialogs = dialogs,
-            content = content,
-        )
+    Box(Modifier.fillMaxSize()) {
+        if (LocalOs4Ui.current) {
+            PageScaffoldOs4(
+                title = title,
+                extraBottomPadding = extraBottomPadding,
+                onBack = onBack,
+                actions = actions,
+                floatingActionButton = floatingActionButton,
+                dialogs = dialogs,
+                content = content,
+            )
+        } else {
+            PageScaffoldOs3(
+                title = title,
+                isBlurEnabled = isBlurEnabled,
+                extraBottomPadding = extraBottomPadding,
+                onBack = onBack,
+                actions = actions,
+                floatingActionButton = floatingActionButton,
+                dialogs = dialogs,
+                content = content,
+            )
+        }
     }
 }
 
@@ -133,8 +142,7 @@ private fun PageScaffoldOs4(
                     actions = { actions() },
                 )
             },
-            contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout)
-                .only(WindowInsetsSides.Horizontal),
+            contentWindowInsets = pageContentWindowInsets(),
         ) { innerPadding ->
             Box(
                 modifier = Modifier
@@ -152,7 +160,7 @@ private fun PageScaffoldOs4(
                     scrollBehavior = scrollBehavior,
                     contentPadding = PaddingValues(
                         top = innerPadding.calculateTopPadding(),
-                        bottom = innerPadding.calculateBottomPadding() + extraBottomPadding,
+                        bottom = maxOf(innerPadding.calculateBottomPadding(), extraBottomPadding) + pageEndGap,
                     ),
                     content = content,
                 )
@@ -166,7 +174,7 @@ private fun PageScaffoldOs4(
     }
 }
 
-/** The OS3 frame, kept exactly as it was: the switch has to be able to take the user back. */
+/** The OS3 frame: the same list, insets and bottom rule as the OS4 one, with the old bar. */
 @Composable
 private fun PageScaffoldOs3(
     title: String,
@@ -199,11 +207,11 @@ private fun PageScaffoldOs3(
                 )
             }
         },
-        contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout)
-            .only(WindowInsetsSides.Horizontal),
+        contentWindowInsets = pageContentWindowInsets(),
     ) { innerPadding ->
         Box(modifier = if (blurActive) Modifier.layerBackdrop(backdrop) else Modifier) {
-            val bottom = innerPadding.calculateBottomPadding() + extraBottomPadding
+            val bottom =
+                maxOf(innerPadding.calculateBottomPadding(), extraBottomPadding) + pageEndGap
             PageList(
                 scrollBehavior = scrollBehavior,
                 contentPadding = PaddingValues(
@@ -246,11 +254,12 @@ private fun PageList(
 fun PageBackButton(onBack: () -> Unit) {
     IconButton(onClick = onBack) {
         val layoutDirection = LocalLayoutDirection.current
+        val icon = remember { MiuixIcons.Symbol.Back.toImageVector() }
         Icon(
             modifier = Modifier.graphicsLayer {
                 if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
             },
-            imageVector = MiuixIcons.Back,
+            imageVector = icon,
             contentDescription = stringResource(R.string.rules_cancel),
             tint = MiuixTheme.colorScheme.onBackground,
         )
@@ -307,13 +316,14 @@ fun GlassPageBar(
 private fun PageBackButtonOs4(onBack: () -> Unit) {
     GlassIconButton(onClick = onBack) {
         val layoutDirection = LocalLayoutDirection.current
+        val icon = remember { MiuixIcons.Symbol.ChevronBackward.toImageVector() }
         Icon(
             modifier = Modifier
                 .size(24.dp)
                 .graphicsLayer {
                     if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                 },
-            imageVector = MiuixIcons.Glass.ChevronBackward,
+            imageVector = icon,
             contentDescription = stringResource(R.string.rules_cancel),
             tint = MiuixTheme.colorScheme.onSurface,
         )

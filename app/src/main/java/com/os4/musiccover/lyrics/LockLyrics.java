@@ -235,6 +235,15 @@ public final class LockLyrics {
         if (sStill) scheduleStillWake();
     }
     private static long sStateReadAt;
+    /**
+     * The playing song's length when its metadata can be believed - the same rule the song key
+     * uses (TrackIdentity: above zero, and not QQ's 60000ms placeholder) - else 0.
+     *
+     * One thing needs an end the lyric lines do not give: a position that runs past it is a
+     * repeat-one loop the session never published (see positionMs). The still mode's wake does
+     * not - it asks the page where it moves next, and "nowhere" means there is nothing to arm.
+     */
+    private static volatile long sDurMs;
 
     private static boolean sHolding;
 
@@ -1177,6 +1186,13 @@ public final class LockLyrics {
         if (s.getState() == PlaybackState.STATE_PLAYING) {
             long dt = SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime();
             if (dt > 0) pos += (long) (dt * s.getPlaybackSpeed());
+            // Apple Music's session publishes a position on play and on the loop and never in
+            // between, so the extrapolation is the only thing moving. A player that loops the
+            // track without publishing a state of its own leaves that running past the end,
+            // where the lyric would sit on its last line for ever: take the song round again.
+            // Only while playing - paused at the last millisecond is not a loop.
+            long dur = sDurMs;
+            if (dur > 0L && pos >= dur) pos %= dur;
         }
         return pos;
     }
@@ -1648,9 +1664,13 @@ public final class LockLyrics {
         String fallback = cardKey == null ? "" : cardKey;
         if (c == null) return fallback;
         try {
-            String key = TrackIdentity.of(c).songKey();
+            TrackIdentity id = TrackIdentity.of(c);
+            // Read here because the identity is built here and nowhere else on a track change.
+            sDurMs = id.durationMs;
+            String key = id.songKey();
             return key.isEmpty() ? fallback : key;
         } catch (Throwable t) {
+            sDurMs = 0L;
             return fallback;
         }
     }
@@ -1659,7 +1679,14 @@ public final class LockLyrics {
         sState = s;
         sStateReadAt = SystemClock.uptimeMillis();
         LyricView v = sView;
-        if (v != null) v.kick();
+        if (v == null) return;
+        // In the still mode a kick draws a frame the held-down display never takes, so every
+        // state change is drawn the way every other still frame is: with the lock, and with the
+        // next wake rearranged. It used to be drawn only when the position went backwards, but
+        // the position it was compared against had already been taken round the song
+        // (positionMs), so a loop could read as no movement at all (2026-11-29).
+        if (sStill) drawStill();
+        else v.kick();
     }
 
     /**
@@ -2389,8 +2416,11 @@ public final class LockLyrics {
         }
     }
 
-    /** One settled frame, with the display let up long enough to show it; then the next wake. */
-    private static void drawStill() {
+    /**
+     * One settled frame, with the display let up long enough to show it; then the next wake.
+     * Also called by the view the moment a new layout lands - new lines are a new picture.
+     */
+    static void drawStill() {
         if (sStillOff || !stillVisible()) return;
         LyricView v = sView;
         if (v == null || !v.isAttachedToWindow()) return;
@@ -2472,6 +2502,12 @@ public final class LockLyrics {
         int pos = positionMs();
         long at = v.nextMoveAfter(pos);
         if (at < 0) {
+            // Nothing in the page moves again: either the last line is up and the rest is
+            // outro, or the view has not been laid out with these lines yet. Either way there
+            // is no time to wake for. There is deliberately no fallback to the song's end: that
+            // wake is two to three minutes out, and every redraw re-arms it at the same
+            // distance, so the page never moved again for the rest of the song (2026-11-29).
+            // The tick asks again a second later, and a landing layout asks at once.
             cancelStillWake();
             return;
         }

@@ -58,10 +58,12 @@ internal class MiniPlayerSessionSelection {
     private var sessionToken: Any? = null
     private var nativeRequested = false
 
-    fun observe(token: Any): Boolean {
+    fun observe(token: Any, preserveExpanded: Boolean = false): Boolean {
         if (sessionToken == token) return false
+        val hadSession = sessionToken != null
+        val keepNative = hadSession && nativeRequested && preserveExpanded
         sessionToken = token
-        nativeRequested = false
+        nativeRequested = keepNative
         return true
     }
 
@@ -111,6 +113,8 @@ internal class WeakViewOverrideRegistry<T : Any> {
 
     val hasOverrides: Boolean
         get() = originals.isNotEmpty()
+
+    fun contains(target: T): Boolean = originals.containsKey(target)
 
     fun suppress(target: T, visibility: Int, alpha: Float,
                  translationX: Float = 0f, translationY: Float = 0f,

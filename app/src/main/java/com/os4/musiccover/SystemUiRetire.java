@@ -223,6 +223,7 @@ public final class SystemUiRetire {
     /** 7. The card listener out of the OEM's set, the guard off the card, the video released. */
     private static void retireMediaCard() {
         MediaCard.retire();
+        HyperChanger.retireBarGlow();
     }
 
     /**

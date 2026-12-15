@@ -25,6 +25,7 @@ import android.widget.ImageView;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewTreeObserver;
+import androidx.annotation.WorkerThread;
 
 /**
  * Getting the album art into the wallpaper, and keeping the lock wallpaper fit to take it.
@@ -101,6 +102,7 @@ public final class CoverPush {
                 && Main.sArtworkSession.isCurrent(request.owner) && !Main.capsuleLyricsOverNavigation();
     }
 
+    @WorkerThread
     private static void pushArtToWallpaper(Context ctx, boolean on, Bitmap art, int generation) {
         if (on && !artPushCurrent(generation)) return;
         long t0 = android.os.SystemClock.uptimeMillis();
@@ -381,21 +383,11 @@ public final class CoverPush {
      * Cheaper than the image path, too: no JPEG round trip and no cross-process broadcast, so
      * the composed bitmap goes straight onto the view.
      */
+    @WorkerThread
     private static void showVideoCover(Context ctx, boolean on, final Bitmap full,
                                        final Bitmap frosted, final int artPrint,
                                        final int generation) {
-        if (!on) {
-            // Held and faded out rather than dropped on the spot: see armCoverFadeOut(). The
-            // wallpaper's cut-out subject comes back with the view going, not now - it draws in
-            // FRONT of the clock, so handed back at the start of a fade-out that is held for the
-            // window's reload (a second, measured) it sat on top of the still-opaque cover:
-            // the "mask is wrong" recording, pine branches and a sheep over the album art.
-            armCoverFadeOut();
-            Main.sVideoCoverBlurred = false;
-            Xp.log(Main.TAG + "video cover off");
-            return;
-        }
-        if (full == null) {
+        if (on && full == null) {
             Xp.log(Main.TAG + "video cover: no album art");
             if (frosted != null) frosted.recycle();
             return;
@@ -403,13 +395,22 @@ public final class CoverPush {
         Main.main().post(new Runnable() {
             @Override
             public void run() {
-                if (!artPushCurrent(generation)) {
+                if (on ? !artPushCurrent(generation) : generation != Main.sPushGen) {
                     // The worker may still be encoding full for the wallpaper process. Do
                     // not recycle on this UI callback while that reader is using the bitmap.
                     discardVideoComposition(full, frosted);
                     return;
                 }
                 try {
+                    if (!on) {
+                        // Keep the wallpaper's cut-out subject hidden until the fade ends.
+                        // Restoring it while the fade waits for the wallpaper reload draws it
+                        // in front of the still-opaque album cover.
+                        armCoverFadeOut();
+                        Main.sVideoCoverBlurred = false;
+                        Xp.log(Main.TAG + "video cover off");
+                        return;
+                    }
                     ViewGroup layer = coverLayer();
                     if (layer == null) {
                         Xp.log(Main.TAG + "keyguard_background_layer not found for the video cover");
@@ -1569,22 +1570,28 @@ public final class CoverPush {
      * a wallpaper process that already put this picture up lets it pass; one that could not
      * (restarted, the kept picture let go) takes the push as it always did.
      */
+    private static boolean hasActiveKeptCover(KeptArt kept) {
+        if (kept == null || !Main.sArtworkSession.isCurrent(kept.owner)) return false;
+        String key = kept.key;
+        if (key.isEmpty() || !Main.sWpComposes || Main.sVideoWallpaper || Main.keepsWallpaper()) {
+            return false;
+        }
+        if (android.os.SystemClock.uptimeMillis() >= kept.until) return false;
+        boolean card = Settings.COVER_STYLE.get().mode == CoverCardStyle.CARD;
+        if (!layoutKey(Main.sScreenW, Main.sScreenH, card).equals(kept.layout)) return false;
+        String title = kept.title;
+        return title != null && title.equals(Main.watchedTitle());
+    }
+
     public static void sendKeptFirst() {
         if (Main.capsuleLyricsOverNavigation()) return;
         final int generation = Main.sPushGen;
         Context ctx = Main.sAppCtx;
         if (ctx == null || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return;
         KeptArt kept = sKept;
-        if (kept == null || !Main.sArtworkSession.isCurrent(kept.owner)) return;
+        if (!hasActiveKeptCover(kept)) return;
         String key = kept.key;
-        if (key.isEmpty() || !Main.sWpComposes || Main.sVideoWallpaper || Main.keepsWallpaper()) {
-            return;
-        }
-        if (android.os.SystemClock.uptimeMillis() >= kept.until) return;
         boolean card = Settings.COVER_STYLE.get().mode == CoverCardStyle.CARD;
-        if (!layoutKey(Main.sScreenW, Main.sScreenH, card).equals(kept.layout)) return;
-        String title = kept.title;
-        if (title == null || !title.equals(Main.watchedTitle())) return;
         try {
             Intent out = wallpaperIntent("art");
             out.putExtra("cardmode", card);
@@ -1652,9 +1659,7 @@ public final class CoverPush {
             Main.worker().postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    // Only a held leave is dropped: an unheld one goes as it always did, and the
-                    // quick toggles without a page keep the path they were tuned on.
-                    if (held && gen != Main.sPushGen) {
+                    if (gen != Main.sPushGen && (held || Main.sCoverMode)) {
                         Xp.log(Main.TAG + "pushart off superseded, the cover stays");
                         return;
                     }
@@ -1664,26 +1669,26 @@ public final class CoverPush {
             }, hold);
             return;
         }
-        // Checked before every push rather than once per process. The user can send the
-        // wallpaper back to "follow home" at any moment - from Settings, a theme, the wallpaper
-        // carousel - and that silently removes the keyguard renderer this whole thing hangs off.
-        // A cached "already fine" would mean the module never noticed and the user had to go
-        // press a repair button, which is exactly what should not be necessary.
-        Main.worker().post(new Runnable() {
-            @Override
-            public void run() {
-                // Timed because it is the first thing on this worker and the artwork read is
-                // queued behind it: whatever it costs, the track change pays before it starts.
-                long t = android.os.SystemClock.uptimeMillis();
-                android.os.Trace.beginSection("MC push.ensureLock");
-                try {
-                    ensureLockWallpaper(ctx);
-                } finally {
-                    android.os.Trace.endSection();
+        // Checked before every push rather than once per process. Skip in KEEP mode: KEEP never
+        // replaces the lock wallpaper texture and must not split a synced wallpaper or destroy
+        // its depth cutout by writing FLAG_LOCK.
+        if (!Main.keepsWallpaper()) {
+            Main.worker().post(new Runnable() {
+                @Override
+                public void run() {
+                    // Timed because it is the first thing on this worker and the artwork read is
+                    // queued behind it: whatever it costs, the track change pays before it starts.
+                    long t = android.os.SystemClock.uptimeMillis();
+                    android.os.Trace.beginSection("MC push.ensureLock");
+                    try {
+                        ensureLockWallpaper(ctx);
+                    } finally {
+                        android.os.Trace.endSection();
+                    }
+                    Main.sCtCheckMs = android.os.SystemClock.uptimeMillis() - t;
                 }
-                Main.sCtCheckMs = android.os.SystemClock.uptimeMillis() - t;
-            }
-        });
+            });
+        }
         // Not a track change (a bias tweak, a manual pushart): take whatever is there now.
         tryPushArt(ctx, fresh ? 0 : ART_TRIES - 1, fresh, gen);
     }
@@ -1778,6 +1783,15 @@ public final class CoverPush {
                 if (!artPushCurrent(gen)) return;
                 Main.sCtTries = attempt + 1;
                 Main.sCtArt = android.os.SystemClock.uptimeMillis();
+                // If every source failed (e.g. ENOENT artwork URI and no card thumbnail) and no
+                // cover is up on the wallpaper, release cover mode so the clock does not stay
+                // collapsed with nothing behind it.
+                if (art == null && sArtPrint == 0 && !Main.keepsWallpaper() && !hasActiveKeptCover(sKept)) {
+                    Xp.log(Main.TAG + "pushart: no album art after " + Main.sCtTries
+                            + " tries, aborting cover mode");
+                    Main.abortMissingCoverArt(gen);
+                    return;
+                }
                 pushArtToWallpaper(ctx, true, art, gen);
             }
         }, attempt == 0 ? 0L : ART_RETRY_MS);
@@ -1928,7 +1942,8 @@ public final class CoverPush {
                     + "copy of the home wallpaper.");
         }
         try {
-            Bitmap home = homeWallpaper(wm);
+            boolean[] owned = new boolean[1];
+            Bitmap home = homeWallpaper(wm, owned);
             if (home == null) {
                 Xp.log(Main.TAG + "no home wallpaper bitmap to copy");
                 return false;
@@ -1941,7 +1956,7 @@ public final class CoverPush {
                     ? home : centerCrop(home, Main.sScreenW, Main.sScreenH);
             wm.setBitmap(fitted, null, true, android.app.WallpaperManager.FLAG_LOCK);
             if (fitted != home) fitted.recycle();
-            home.recycle();
+            if (owned[0]) home.recycle();
             Xp.log(Main.TAG + "lock wallpaper set at " + Main.sScreenW + "x" + Main.sScreenH
                     + "; the keyguard engine will be rebuilt");
             wallpaperDiag(ctx, wm, "after copying home into lock");
@@ -2433,7 +2448,8 @@ public final class CoverPush {
     // READ_WALLPAPER_INTERNAL. This APK neither has nor needs them - it is a library
     // for someone else's process, and lint has no way to know that.
     @SuppressLint("MissingPermission")
-    private static Bitmap homeWallpaper(android.app.WallpaperManager wm) {
+    private static Bitmap homeWallpaper(android.app.WallpaperManager wm, boolean[] owned) {
+        owned[0] = false;
         try {
             android.os.ParcelFileDescriptor sys =
                     wm.getWallpaperFile(android.app.WallpaperManager.FLAG_SYSTEM);
@@ -2444,7 +2460,9 @@ public final class CoverPush {
                     android.graphics.BitmapFactory.Options o =
                             new android.graphics.BitmapFactory.Options();
                     o.inPreferredConfig = Bitmap.Config.ARGB_8888;
-                    return android.graphics.BitmapFactory.decodeStream(in, null, o);
+                    Bitmap decoded = android.graphics.BitmapFactory.decodeStream(in, null, o);
+                    if (decoded != null) owned[0] = true;
+                    return decoded;
                 } finally {
                     try {
                         in.close();
@@ -2456,6 +2474,7 @@ public final class CoverPush {
             Xp.w(Main.TAG + "reading the home wallpaper file failed: " + t);
         }
         // A live or default home wallpaper has no file; render whatever is showing instead.
+        // Borrowed from WallpaperManager's cache: caller must not recycle it.
         try {
             Drawable d = wm.getDrawable();
             if (d instanceof BitmapDrawable) return ((BitmapDrawable) d).getBitmap();

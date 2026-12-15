@@ -41,6 +41,7 @@ import com.os4.musiccover.transit.AmapTransitScene;
 import com.os4.musiccover.pickup.PickupCloud;
 import com.os4.musiccover.pickup.PickupCodeIsland;
 import com.os4.musiccover.pickup.PickupPark;
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
 import android.media.session.MediaController;
@@ -119,6 +120,8 @@ final class ProbeReceiver extends ProbeGuard.Receiver {
      * A setting from the app's pages: written, applied, and saved by the module. False when the op
      * is not one of these.
      */
+    // minicfg commits before the ordered broadcast acknowledges the write, then refreshes the UI.
+    @SuppressLint("ThreadConstraint")
     private boolean appSetting(Context c, Intent i, String op) throws Exception {
         if ("pushart".equals(op)) {
             boolean on = i.getBooleanExtra("on", true);
@@ -190,14 +193,14 @@ final class ProbeReceiver extends ProbeGuard.Receiver {
         if ("seekglow".equals(op)) {
             // The card on screen was built before this switch was read, so it is
             // changed in place - lit as applyBarGlow lights a new one, or put back to
-            // the flat bar it was built as (HyperTweaks.clearBarGlow).
+            // the flat bar it was built as (HyperChanger.clearBarGlow).
             View bar = Main.findLockScreenView("media_progress_bar");
             // With advanced material off the stock flat bar stays (#121); the switch is
             // kept, and the bar lights when the material comes back on.
             String r = bar == null ? "no card up" : !Settings.SEEK_GLOW.on()
-                    ? HyperTweaks.clearBarGlow(bar)
-                    : HyperTweaks.materialOn(bar.getContext())
-                            ? HyperTweaks.applyBarGlow(bar) : "advanced material off, left flat";
+                    ? HyperChanger.clearBarGlow(bar)
+                    : HyperChanger.materialOn(bar.getContext())
+                            ? HyperChanger.applyBarGlow(bar) : "advanced material off, left flat";
             Xp.log(Main.TAG + "media bar glow " + (Settings.SEEK_GLOW.on() ? "on" : "off")
                     + " - " + r);
             setResultData((Settings.SEEK_GLOW.on() ? "on " : "off ") + r);
@@ -788,7 +791,7 @@ final class ProbeReceiver extends ProbeGuard.Receiver {
             // Which of the HyperOS restrictions actually came off in this process.
             // Over the probe rather than the log because the module's INFO lines are
             // not readable on this device - LSPosed keeps error level only.
-            setResultData(HyperTweaks.describe());
+            setResultData(HyperChanger.describe());
         } else if ("clockshot".equals(op)) {
             // For telling the two candidate causes apart by hand: with this off the
             // module never draws the live clock, and the preview falls back to its
