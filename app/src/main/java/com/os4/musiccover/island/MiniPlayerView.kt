@@ -436,7 +436,8 @@ internal class MiniPlayerView(context: Context) : FrameLayout(context), CapsuleF
     var yieldTouches = false
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean =
-        if (yieldTouches && event.actionMasked == MotionEvent.ACTION_DOWN) false
+        if (event.actionMasked == MotionEvent.ACTION_DOWN &&
+            (yieldTouches || com.os4.musiccover.shade.ShadeLayer.notificationExpansion() > 0f)) false
         else super.dispatchTouchEvent(event)
 
     override fun onTouchEvent(event: MotionEvent): Boolean { android.os.Trace.beginSection("MC pillTouch"); try {

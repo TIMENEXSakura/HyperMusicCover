@@ -128,6 +128,48 @@ internal class MiniPlayerController(
     /** The stack's content top the clock was last given room by (ClockRoom.roomForRows). */
     private var clockTopAsked = Float.NaN
 
+    private var shakeTarget: CapsuleFeedback? = null
+    private var shakeBinding = 0L
+    private var shakeStart = 0L
+    private var shakePx = 0f
+    private val hiddenClip = android.graphics.Rect()
+    private var shadeAlpha = 1f
+
+    private fun unavailable(view: CapsuleFeedback?) {
+        if (capsuleHaptics.unavailable() && view != null &&
+            android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            shakeTarget = view
+            shakeBinding = view.feedbackBindingVersion()
+            shakeStart = android.os.SystemClock.uptimeMillis()
+            host.postInvalidateOnAnimation()
+        }
+        view?.showLyricUnavailable()
+    }
+
+    private fun prepareCapsuleFrame() {
+        shadeAlpha = CapsuleMotion.shadeAlpha(com.os4.musiccover.shade.ShadeLayer.notificationExpansion())
+        val target = shakeTarget ?: return
+        val elapsed = android.os.SystemClock.uptimeMillis() - shakeStart
+        if (elapsed >= CapsuleMotion.DURATION || shadeAlpha < 1f || !Main.screenOnCached() ||
+            target.feedbackBindingVersion() != shakeBinding ||
+            (target !== player && target !== smallIsland) || player?.inMorph() == true) {
+            shakeTarget = null
+            shakePx = 0f
+            return
+        }
+        shakePx = CapsuleMotion.shake(elapsed) * context.resources.displayMetrics.density
+        host.postInvalidateOnAnimation()
+    }
+
+    // The morph's positive Z can put the whole glass above the panel. Clip even when
+    // a morph owns the alpha. Clear only the empty clip installed by this controller.
+    private fun guardPanel(view: View?) {
+        if (view == null) return
+        if (shadeAlpha == 0f) {
+            if (view.clipBounds != hiddenClip) view.clipBounds = hiddenClip
+        } else if (view.clipBounds == hiddenClip) view.clipBounds = null
+    }
+
     private val preDraw = ViewTreeObserver.OnPreDrawListener { android.os.Trace.beginSection("MC islandsPreDraw"); try {
         if (destroyed) return@OnPreDrawListener true
         if (!inHost(left) || !inHost(right)) {
@@ -142,11 +184,14 @@ internal class MiniPlayerController(
             clockTopAsked = top
             ClockRoom.reassertClockRoom()
         }
+        prepareCapsuleFrame()
         updateVisibility()
         if (player?.visibility == View.VISIBLE) {
             position()
             followShortcuts()
         }
+        guardPanel(player)
+        guardPanel(smallIsland)
         shortcutDiscs.updateDiscs()
         binding.lottiesFollowSight()
         updateSceneFeedback()
@@ -288,7 +333,7 @@ internal class MiniPlayerController(
             followBranch = "none"
             matrix.reset()
         }
-        fade = shortcutDiscs.unheldInDoze(fade)
+        fade = shortcutDiscs.unheldInDoze(fade) * shadeAlpha
         placeSmallIsland(matrix, fade)
         // Into the pill's own frame: conjugated by its slot in the host.
         matrix.preTranslate(view.left.toFloat(), view.top.toFloat())
@@ -298,7 +343,7 @@ internal class MiniPlayerController(
         // than the pill, and its shares of the row are not the pill's.
         val sx = shortcutDiscs.squeeze.pillScaleX(view.width.toFloat())
         val sy = shortcutDiscs.squeeze.pillScaleY()
-        val shift = shortcutDiscs.squeeze.pillShiftPx()
+        val shift = shortcutDiscs.squeeze.pillShiftPx() + if (shakeTarget === view) shakePx else 0f
         if (kotlin.math.abs(sx - 1f) > 0.0005f || kotlin.math.abs(sy - 1f) > 0.0005f
             || kotlin.math.abs(shift) > 0.25f) {
             pillSqueeze.setScale(sx, sy, view.translationX + view.width / 2f,
@@ -829,6 +874,7 @@ internal class MiniPlayerController(
             v.scaleY = swell
         }
         // At rest on whole pixels, as the pill and the discs are, or its rim is cut into steps.
+        if (shakeTarget === v) tx += shakePx
         if (offX == 0f && offY == 0f && swell == 1f && (follow == null || follow.isIdentity)) {
             tx = kotlin.math.round(tx)
             ty = kotlin.math.round(ty)
@@ -3157,8 +3203,7 @@ internal class MiniPlayerController(
             LyricAvailability.Feedback.UNAVAILABLE -> {
                 pendingLyricFeedback = null
                 LockLyrics.cancelCapsulePreparation()
-                capsuleHaptics.unavailable()
-                pending.view.showLyricUnavailable()
+                unavailable(pending.view)
             }
         }
     }
@@ -3217,8 +3262,7 @@ internal class MiniPlayerController(
                             val feedback = LockLyrics.feedbackAvailability(LockLyrics.feedbackTrackKey(),
                                 music?.sessionToken).feedbackFor(false)
                             if (feedback == LyricAvailability.Feedback.UNAVAILABLE) {
-                                capsuleHaptics.unavailable()
-                                view?.showLyricUnavailable()
+                                unavailable(view)
                             } else {
                                 capsuleHaptics.click()
                                 view?.showLyricStatus(false)

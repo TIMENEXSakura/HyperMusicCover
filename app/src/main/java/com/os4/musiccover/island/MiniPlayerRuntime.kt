@@ -1276,6 +1276,10 @@ object MiniPlayerRuntime {
             // A morph still moving on its own is taken hold of where it is: a pull, a let-go and
             // a pull again, as often as the finger likes - it used to shut touches off until it
             // had settled, and a finger landing on it meanwhile went to swipe-to-unlock.
+            if (com.os4.musiccover.shade.ShadeLayer.notificationExpansion() > 0f) {
+                routed = null
+                return false
+            }
             val catcher = live().firstOrNull { it.catchableAt(ev.rawX, ev.rawY) }
             routed = catcher?.pill()?.let(::WeakReference)
             if (catcher != null && routed != null) {

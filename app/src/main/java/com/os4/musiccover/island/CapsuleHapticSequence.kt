@@ -23,9 +23,9 @@ internal class CapsuleHapticSequence(
         if (eligible()) pulse()
     }
 
-    fun unavailable() {
+    fun unavailable(): Boolean {
         cancel()
-        if (!eligible() || !pulse()) return
+        if (!eligible() || !pulse()) return false
         val task = object : Runnable {
             override fun run() {
                 if (pending !== this) return
@@ -37,5 +37,6 @@ internal class CapsuleHapticSequence(
         pending = task
         pendingChanged(true)
         if (!schedule(task, SECOND_TICK_DELAY_MS)) cancel()
+        return true
     }
 }

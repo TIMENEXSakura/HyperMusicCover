@@ -22,7 +22,7 @@
 此版本以后有可能停止维护（由于原作者会修复bug）
 目前该版本主要负责的是TTML歌词获取错误导致的系统界面崩溃问题。
 
-0.9.59Plus-A 的签名安装包和修复记录见[本分支的 Releases](https://github.com/TIMENEXSakura/HyperMusicCover/releases)。工作流产物用于自行构建和测试。
+0.9.62Plus 的签名安装包和修复记录见[本分支的 Releases](https://github.com/TIMENEXSakura/HyperMusicCover/releases)。工作流产物用于自行构建和测试。
 
 遇到问题请卸载该分支并使用原版，或等待自行发现修复。
 
@@ -35,9 +35,9 @@
 1. Fork 本仓库，选择包含修改的 `stable-lyrics-fix` 分支。
 2. 在自己的仓库进入 **Actions**，启用工作流。
 3. 选择 **Build lyrics fix APK** → **Run workflow**，分支选择 `stable-lyrics-fix`。
-4. 构建成功后，在该次运行页面的 **Artifacts** 下载 `HyperMusicCover-0.9.59Plus-A` 压缩包，解压得到 `HyperMusicCover-0.9.59Plus-A.apk`。产物默认保留 14 天。
+4. 构建成功后，在该次运行页面的 **Artifacts** 下载 `HyperMusicCover-0.9.62Plus` 压缩包，解压得到 `HyperMusicCover-0.9.62Plus.apk`。产物默认保留 14 天。
 
-当前分支基于上游 `v0.9.59`。构建会运行单元测试、Lint，以及 Android 模拟器的歌词渲染和菜单导航检查。
+当前分支基于上游 `v0.9.62`。构建会运行单元测试、Lint，以及 Android 模拟器的歌词渲染和菜单导航检查。
 
 未配置签名时会使用调试密钥。GitHub 的不同构建可能使用不同密钥，无法保证覆盖安装；长期使用建议在本地通过根目录的 `keystore.properties` 配置并保管固定签名（`storeFile`、`storePassword`、`keyAlias`、`keyPassword`），不要上传密钥或密码。自行构建包也不能直接覆盖签名不同的上游安装包。后续升级需沿用同一签名并递增 `mcVersionCode`。
 

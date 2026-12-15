@@ -2639,7 +2639,7 @@ final class LyricView extends View {
         float sourceTop = clipBandTop, sourceBottom = clipBandBottom;
         float sourceHeight = sourceBottom - sourceTop;
         float bottomFade = Math.min(BOTTOM_FADE_DP * density, sourceHeight / 3f);
-        float feather = Math.min(Math.max(TOP_FADE_DP * density, textPx * 1.4f), sourceHeight / 3f);
+
         int n = lines.size();
         if (!frozen) updateTint();
 
@@ -2647,13 +2647,12 @@ final class LyricView extends View {
         if (popped) canvas.translate(popX.x, popY.x);
         // A shrinking viewport reveals fewer full-size rows. Fade the ink before applying
         // its blur: the moving card is neither a scissor for glyphs nor a blur surface.
-        boolean softFloor = LockLyrics.capsuleLayoutOrigin();
-        float outputBottom = sourceBottom + (softFloor ? blurPad : 0f);
-        canvas.clipRect(0f, sourceTop, getWidth(), outputBottom);
+        float outputTop = sourceTop - blurPad;
+        float outputBottom = sourceBottom + blurPad;
+        canvas.clipRect(0f, outputTop, getWidth(), outputBottom);
         float offset = frozen ? lastPageOffset : presentationOffset();
         if (offset != 0f) canvas.translate(0f, offset);
-        // The mask stays at the viewport edge while the row moves through it.
-        topFade.place(sourceTop - offset, feather);
+
         long drawAt = frozen ? lastPageDrawAt : now();
         if (!frozen) {
             lastPageDrawAt = drawAt;
@@ -2663,7 +2662,7 @@ final class LyricView extends View {
             lastPageAnchor = anchor;
             lastPageOffset = offset;
             float dy = popped ? popY.x : 0f;
-            lastBandTop = Math.max(0f, dy + clipBandTop);
+            lastBandTop = Math.max(0f, dy + outputTop);
             lastBandBottom = Math.min(getHeight(), dy + outputBottom);
         }
         float separationDt = separationAt == 0L ? 0f : Math.min(0.05f, Math.max(0f, (drawAt - separationAt) / 1000f));
@@ -2726,20 +2725,13 @@ final class LyricView extends View {
             }
             float shownY = y + offset;
             float bottom = y + height[i];
-            if (shownY - (softFloor ? blurPad : 0f) >= sourceBottom || bottom + offset + blurPad <= sourceTop) continue;
-            float edge = softFloor ? 1f : clamp01((sourceBottom - shownY) / bottomFade);
-            float alpha = vis * edge;
+            if (shownY - blurPad >= sourceBottom || bottom + offset + blurPad <= sourceTop) continue;
+            float alpha = vis;
             if (alpha <= 0.003f) continue;
             previousBottom = Math.max(previousBottom, bottom);
-            int layer = topFade.beginRow(canvas, getWidth(), y - blurPad,
-                    Math.min(outputBottom - offset, bottom + blurPad));
-            try {
-                float inkFloor = softFloor ? sourceBottom - offset : Float.POSITIVE_INFINITY;
-                if (wipe > 0f) drawFinalFields(canvas, i, side, y, alpha, inkFloor, bottomFade, wipe);
-                else drawLine(canvas, i, side, y, alpha, inkFloor, bottomFade);
-            } finally {
-                topFade.endRow(canvas, getWidth(), layer);
-            }
+            float inkFloor = sourceBottom - offset;
+            if (wipe > 0f) drawFinalFields(canvas, i, side, y, alpha, inkFloor, bottomFade, wipe);
+            else drawLine(canvas, i, side, y, alpha, inkFloor, bottomFade);
         }
         canvas.restoreToCount(save);
     }
@@ -2877,9 +2869,16 @@ final class LyricView extends View {
 
     private void drawPanelInk(Canvas canvas, int i, float x, float y, float a, float floor, float feather) {
         float bottom = y + height[i] + blurPad;
-        int layer = panelFade.beginRow(canvas, getWidth(), y - blurPad, bottom, floor, feather);
-        try { drawInkAt(canvas, i, x, y, a); }
-        finally { panelFade.endRow(canvas, getWidth(), bottom, layer); }
+        // Both feathers live in the glyph recording, including the translated final wipe.
+        // Leave the blur kernel room to finish beyond the reading band on both sides.
+        float band = clipBandBottom - clipBandTop;
+        topFade.place(floor - band, Math.min(Math.max(TOP_FADE_DP * density, textPx * 1.4f), band / 3f));
+        int upper = topFade.beginRow(canvas, getWidth(), y - blurPad, bottom);
+        try {
+            int lower = panelFade.beginRow(canvas, getWidth(), y - blurPad, bottom, floor, feather);
+            try { drawInkAt(canvas, i, x, y, a); }
+            finally { panelFade.endRow(canvas, getWidth(), bottom, lower); }
+        } finally { topFade.endRow(canvas, getWidth(), upper); }
     }
 
     private void drawInkAt(Canvas canvas, int i, float x, float y, float a) {

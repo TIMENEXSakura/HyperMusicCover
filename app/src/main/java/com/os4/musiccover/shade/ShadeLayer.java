@@ -106,6 +106,8 @@ public final class ShadeLayer {
     }
 
     /** How far either panel is open, 0 shut. For the hot-reload busy check. */
+    public static float notificationExpansion() { return sExpansion; }
+
     public static float expansion() {
         return Math.max(sExpansion, sCentreExpansion);
     }

@@ -14,6 +14,7 @@ public final class LyricClipFade {
             Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP);
     private final Matrix matrix = new Matrix();
     private final Paint paint = new Paint();
+    private final android.graphics.Rect clip = new android.graphics.Rect();
     private float cutoff, end;
 
     public LyricClipFade() {
@@ -32,13 +33,13 @@ public final class LyricClipFade {
 
     /** Only rows intersecting the feather need an offscreen layer. */
     public int beginRow(Canvas canvas, float width, float top, float bottom) {
-        if (end <= cutoff || top >= end || bottom <= cutoff) return -1;
-        return canvas.saveLayer(0f, Math.max(cutoff, top), width, bottom, null);
+        if (end <= cutoff || top >= end || !canvas.getClipBounds(clip)) return -1;
+        return canvas.saveLayer(Math.min(0f, clip.left), top, Math.max(width, clip.right), bottom, null);
     }
 
     public void endRow(Canvas canvas, float width, int layer) {
         if (layer < 0) return;
-        canvas.drawRect(0f, cutoff, width, end, paint);
+        canvas.drawRect(Math.min(0f, clip.left), clip.top, Math.max(width, clip.right), end, paint);
         canvas.restoreToCount(layer);
     }
 }
