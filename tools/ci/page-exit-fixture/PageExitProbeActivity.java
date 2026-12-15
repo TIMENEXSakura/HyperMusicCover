@@ -161,6 +161,7 @@ public final class PageExitProbeActivity extends Activity {
         private final OverlapExitProbe overlap = new OverlapExitProbe();
         private final LyricClipFade clipFade = new LyricClipFade();
         private final LyricRenderBlur liveBlur = new LyricRenderBlur();
+        private final LyricRenderBlur edgeBlur = new LyricRenderBlur();
         private final LyricRenderBlur floorBlur = new LyricRenderBlur();
         private final RenderNode glyphs = new RenderNode("frozen Android lyric layouts");
         private final com.os4.musiccover.island.CapsuleMorphFocus landingFocus =
@@ -217,6 +218,16 @@ public final class PageExitProbeActivity extends Activity {
                     floor.drawRect(340, 284, 384, 384, backdrop); // a line crossing the floor
                     floor.drawRect(422, 340, 454, 386, backdrop); // a fully occluded line
                     floorBlur.finish(c);
+                    // Both fades must precede the live blur. A post-effect scissor
+                    // loses the small halo outside either reading edge.
+                    Canvas row = edgeBlur.begin(88, 424, 224, 648, 12f);
+                    clipFade.place(480, 32);
+                    int upper = clipFade.beginRow(row, WIDTH, 432, 640);
+                    int lower = bottomFade.beginRow(row, WIDTH, 432, 640, 592, 32);
+                    row.drawRect(116, 432, 196, 640, backdrop);
+                    bottomFade.endRow(row, WIDTH, 640, lower);
+                    clipFade.endRow(row, WIDTH, upper);
+                    edgeBlur.finish(c);
                 }
             } else if (phase >= OVERLAP_START) {
                 overlap.draw(c, phase - OVERLAP_START, WIDTH);

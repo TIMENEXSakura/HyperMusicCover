@@ -33,7 +33,7 @@ class CapsuleHapticSequenceTest {
 
     @Test fun unavailableTicksTwiceAndReleasesTheDetachListener() {
         val f = Fake()
-        f.sequence.unavailable()
+        assertTrue(f.sequence.unavailable())
         assertEquals(1, f.count)
         assertTrue(f.listening)
         f.fire()
@@ -72,7 +72,7 @@ class CapsuleHapticSequenceTest {
     @Test fun systemRejectingFirstPulseDoesNotScheduleAnother() {
         val f = Fake()
         f.acceptsPulse = false
-        f.sequence.unavailable()
+        assertFalse(f.sequence.unavailable())
         assertEquals(1, f.count)
         assertNull(f.callback)
         assertFalse(f.listening)

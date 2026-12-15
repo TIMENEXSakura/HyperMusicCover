@@ -105,9 +105,10 @@ public final class ShadeLayer {
         return sRoot;
     }
 
-    /** How far either panel is open, 0 shut. For the hot-reload busy check. */
+    /** Lock-screen pills follow only the notification side of a split shade. */
     public static float notificationExpansion() { return sExpansion; }
 
+    /** How far either panel is open, 0 shut. For the hot-reload busy check. */
     public static float expansion() {
         return Math.max(sExpansion, sCentreExpansion);
     }

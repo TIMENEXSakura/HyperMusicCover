@@ -185,6 +185,9 @@ def analyse():
     assert abs(halo[-1]) < 2, halo[-1]
     matching_pixels(wide[339:397, 415:465], background[339:397, 415:465],
                     "Ink behind the capsule contributed to the blur")
+    glow = (wide - background)[:, 145:167].mean(axis=(1, 2))
+    for edge in (glow[440:537], glow[535:632][::-1]):
+        assert abs(edge[0]) < 2 and 2 < edge[36] < edge[40] < edge[56] < edge[-1], edge
     # The viewport moves, not the glyph mesh. Use flat-background crops, so the
     # native raster of both clear rows can be compared before/after an integer translation.
     def panel_base(progress):

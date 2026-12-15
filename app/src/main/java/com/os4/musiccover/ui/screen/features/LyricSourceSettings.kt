@@ -55,8 +55,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Sort
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DragHandle
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.squircle.squircleSurface
@@ -99,7 +99,7 @@ internal fun LyricSourceSettings(
                 onClick = { sourcesOpen = true },
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Sort,
+                    imageVector = Icons.Filled.DragHandle,
                     contentDescription = stringResource(R.string.lyrics_priority),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.size(22.dp),
@@ -306,7 +306,7 @@ private fun PriorityRows(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = MiuixIcons.Sort,
+                                imageVector = Icons.Filled.DragHandle,
                                 contentDescription = null,
                                 tint = if (active == source) MiuixTheme.colorScheme.primary
                                     else MiuixTheme.colorScheme.onSurfaceVariantSummary,

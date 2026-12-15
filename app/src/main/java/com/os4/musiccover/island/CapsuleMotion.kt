@@ -7,7 +7,7 @@ internal object CapsuleMotion {
         if (ms <= 0 || ms >= DURATION) return 0f
         val t = ms.toFloat() / DURATION
         val envelope = 1f - t * t
-        return (3.4 * envelope * envelope * kotlin.math.sin(ms * Math.PI / 73.333333333)).toFloat()
+        return (3.4 * envelope * envelope * kotlin.math.sin(ms * 1.5 * Math.PI / CapsuleHapticSequence.SECOND_TICK_DELAY_MS)).toFloat()
     }
 
     fun shadeAlpha(expansion: Float): Float {

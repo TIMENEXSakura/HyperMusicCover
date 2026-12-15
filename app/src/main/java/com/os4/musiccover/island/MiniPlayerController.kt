@@ -161,13 +161,22 @@ internal class MiniPlayerController(
         host.postInvalidateOnAnimation()
     }
 
-    // The morph's positive Z can put the whole glass above the panel. Clip even when
-    // a morph owns the alpha. Clear only the empty clip installed by this controller.
-    private fun guardPanel(view: View?) {
-        if (view == null) return
-        if (shadeAlpha == 0f) {
-            if (view.clipBounds != hiddenClip) view.clipBounds = hiddenClip
-        } else if (view.clipBounds == hiddenClip) view.clipBounds = null
+    // A swap or spread temporarily uses extra, elevated pills. Guard them too,
+    // without changing the morph's Z, material, layout or touch coordinates.
+    private val covered = mutableSetOf<View>()
+    private fun guardPanel() {
+        if (shadeAlpha > 0f) {
+            if (covered.isEmpty()) return
+            for (v in covered) if (v.clipBounds == hiddenClip) v.clipBounds = null
+            covered.clear()
+            return
+        }
+        for (i in 0 until host.childCount) {
+            val child = host.getChildAt(i)
+            if ((child is MiniPlayerView || child === smallIsland) && covered.add(child)) {
+                child.clipBounds = hiddenClip
+            }
+        }
     }
 
     private val preDraw = ViewTreeObserver.OnPreDrawListener { android.os.Trace.beginSection("MC islandsPreDraw"); try {
@@ -190,8 +199,7 @@ internal class MiniPlayerController(
             position()
             followShortcuts()
         }
-        guardPanel(player)
-        guardPanel(smallIsland)
+        guardPanel()
         shortcutDiscs.updateDiscs()
         binding.lottiesFollowSight()
         updateSceneFeedback()
@@ -1796,6 +1804,8 @@ internal class MiniPlayerController(
         capsuleLyricGeometry = false
         cancelSceneFeedback()
         destroyed = true
+        shadeAlpha = 1f
+        guardPanel()
         Gen.unprefListener(prefs, prefListener)
         runCatching { Gen.unpreDraw(host, preDraw) }
         runCatching { Gen.unlayoutChange(left, leftLayoutListener) }
